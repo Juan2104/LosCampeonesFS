@@ -337,10 +337,13 @@ const handleConfirmar = async () => {
 
     showMessage("✅ Venta registrada con éxito", "success");
 
-    // 🖨️ Guardamos snapshot para poder imprimir el ticket
+    // 🖨️ Guardamos snapshot para poder imprimir el ticket.
+    // Usamos la hora real del momento (no el campo "fecha" del formulario,
+    // que es solo fecha sin hora y puede editarse para cargar ventas de
+    // otro día).
     setUltimaVenta({
       id: respuesta?.idventa,
-      fecha,
+      fecha: new Date(),
       usuario: usuarioLimpio,
       items: detalleVenta.map((item) => ({
         cantidad: item.cantidad,

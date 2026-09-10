@@ -74,7 +74,10 @@ const ListadoVentas = () => {
 
     imprimirTicket({
       id: venta.id,
-      fecha: venta.fecha,
+      // fechaalta tiene el timestamp real (fecha+hora) de cuando se
+      // cargo la venta; "fecha" es solo la fecha contable, sin hora,
+      // y puede haber sido editada manualmente.
+      fecha: venta.fechaalta,
       items: venta.detalles.map((d) => ({
         cantidad: d.cantidad,
         descripcion: d.producto?.descripcion || d.descripcion,

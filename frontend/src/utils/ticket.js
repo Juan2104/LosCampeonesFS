@@ -13,7 +13,7 @@ const formatoMoneda = (valor) => `$${Number(valor || 0).toFixed(2)}`;
 const formatoFecha = (fecha) => {
   const d = fecha ? new Date(fecha) : new Date();
   if (isNaN(d.getTime())) return String(fecha);
-  return d.toLocaleString("es-AR");
+  return d.toLocaleString("es-AR", { timeZone: "America/Argentina/Buenos_Aires" });
 };
 
 const generarHtmlTicket = ({ id, fecha, items, pagos, total }) => {

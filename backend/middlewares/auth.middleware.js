@@ -3,7 +3,10 @@ require('dotenv').config();
 
 exports.verifyToken = (req, res, next) => {
   const auth = req.headers.authorization;
-  if (!auth) return res.status(403).json({ error: 'Token requerido' });
+  // 401 = no autenticado (sin token, token invalido o vencido). 403 queda
+  // reservado para "autenticado pero sin permiso" (ver isAdmin), que no
+  // debe cerrar la sesion del usuario en el frontend.
+  if (!auth) return res.status(401).json({ error: 'Token requerido' });
 
   const token = auth.split(' ')[1];
 
