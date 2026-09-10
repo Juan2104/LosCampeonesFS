@@ -17,7 +17,12 @@ API.interceptors.request.use((config) => {
 API.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    const esLogin = error.config?.url?.includes('/auth/login');
+
+    // 401 en /auth/login es "usuario o contraseña incorrectos", no una
+    // sesión vencida: ahí no hay que forzar el redirect, se maneja como
+    // error normal del formulario de login.
+    if (error.response?.status === 401 && !esLogin) {
       localStorage.clear();
       window.location.href = '/';
     }
