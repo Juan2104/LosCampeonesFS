@@ -3,7 +3,7 @@ const router = express.Router();
 const authController = require('../controllers/auth.controller');
 const { verifyToken, isAdmin } = require('../middlewares/auth.middleware');
 
-router.post('/register', authController.register);
+router.post('/register', verifyToken, isAdmin, authController.register);
 router.post('/login', authController.login);
 
 // Ruta de prueba protegida

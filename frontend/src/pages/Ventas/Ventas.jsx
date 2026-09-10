@@ -144,10 +144,17 @@ const handleScanProducto = (productoParam) => {
   if (productoParam && productoParam.productoid) {
     producto = productoParam;
   } else {
+    const busqueda = codigoProducto.trim().toLowerCase();
+
+    if (!busqueda) {
+      showMessage("⚠️ Ingresá un código o descripción para buscar.", "warning");
+      return;
+    }
+
     producto = productosDisponibles.find(
       (p) =>
-        p.codigo.toLowerCase() === codigoProducto.toLowerCase() ||
-        p.descripcion.toLowerCase().includes(codigoProducto.toLowerCase())
+        p.codigo.toLowerCase() === busqueda ||
+        p.descripcion.toLowerCase().includes(busqueda)
     );
   }
 

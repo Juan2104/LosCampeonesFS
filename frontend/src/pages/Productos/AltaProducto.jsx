@@ -44,6 +44,11 @@ const AltaProducto = () => {
 
   const LIMIT = 15;
 
+  const usuarioGuardado = localStorage.getItem("usuario");
+  const usuarioActual = usuarioGuardado
+    ? usuarioGuardado.replace(/"/g, "")
+    : "admin";
+
   const [errorMensaje, setErrorMensaje] = useState("");
 const [tipoMensaje, setTipoMensaje] = useState("success"); 
 // success | error
@@ -110,14 +115,14 @@ const [tipoMensaje, setTipoMensaje] = useState("success");
     if (data.id) {
       await updateProducto(data.id, {
         ...data,
-        usuario_edicion: "admin",
+        usuario_edicion: usuarioActual,
       });
       setMensaje("Producto actualizado correctamente");
       setTipoMensaje("success");
     } else {
       await createProducto({
         ...data,
-        usuario_alta: "admin",
+        usuario_alta: usuarioActual,
       });
       setMensaje("Producto creado correctamente");
       setTipoMensaje("success");

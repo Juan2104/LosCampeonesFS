@@ -19,7 +19,10 @@ const RegistrarArqueo = () => {
   const [resultado, setResultado] = useState(null);
   const [loading, setLoading] = useState(false);
 
-  const usuario = localStorage.getItem("usuario") || "cobrador1"; // adaptar a tu auth
+  const usuarioGuardado = localStorage.getItem("usuario");
+  const usuario = usuarioGuardado
+    ? usuarioGuardado.replace(/"/g, "")
+    : "cobrador1";
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -126,7 +129,7 @@ const RegistrarArqueo = () => {
 
               <Alert
                 severity={
-                  resultado.diferenciaEfectivo === 0 ? "success" : "error"
+                  Number(resultado.diferenciaEfectivo) === 0 ? "success" : "error"
                 }
                 sx={{ mt: 2 }}
               >
@@ -138,7 +141,7 @@ const RegistrarArqueo = () => {
 
               <Alert
                 severity={
-                  resultado.diferenciaMercadoPago === 0 ? "success" : "error"
+                  Number(resultado.diferenciaMercadoPago) === 0 ? "success" : "error"
                 }
                 sx={{ mt: 2 }}
               >

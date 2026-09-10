@@ -1,12 +1,10 @@
-const API_URL = 'https://loscampeonesmk.com.ar/api/api/auth';
+import API from './axiosConfig';
 
 export const login = async (username, password) => {
-  const res = await fetch(`${API_URL}/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username, password }),
-  });
-
-  if (!res.ok) throw await res.json();
-  return res.json();
+  try {
+    const res = await API.post('/auth/login', { username, password });
+    return res.data;
+  } catch (error) {
+    throw error.response?.data || { error: 'Error inesperado' };
+  }
 };
