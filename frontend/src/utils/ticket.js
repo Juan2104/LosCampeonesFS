@@ -8,7 +8,11 @@ const metodoPagoLabel = {
   mixto: "Mixto",
 };
 
-const formatoMoneda = (valor) => `$${Number(valor || 0).toFixed(2)}`;
+const formatoMoneda = (valor) =>
+  `$${Number(valor || 0).toLocaleString("es-AR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
 
 const formatoFecha = (fecha) => {
   const d = fecha ? new Date(fecha) : new Date();
