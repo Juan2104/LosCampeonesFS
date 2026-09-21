@@ -33,7 +33,7 @@ exports.login = async (req, res) => {
       id: user.id,
       username: user.username,
       role: user.role.name
-    }, process.env.JWT_SECRET, { expiresIn: '12h' });
+    }, process.env.JWT_SECRET, { expiresIn: '365d' });
 
         res.json({
       username: user.username,
