@@ -1,6 +1,30 @@
 const { StockIngreso, StockIngresoDetalle, Stock } = require('../models');
 const { Op } = require('sequelize');
 
+// Ventana en la que un ingreso idéntico se considera duplicado (doble click,
+// reintento del navegador, etc.).
+const VENTANA_DUPLICADO_MS = 30 * 1000;
+
+// Firmas de ingresos en curso o recién confirmados. Node procesa de a un
+// request por vez el código sincrónico, así que chequear y registrar la firma
+// antes del primer await evita que dos requests simultáneos pasen juntos.
+const ingresosRecientes = new Map();
+
+const firmaIngreso = (usuario, nrocomprobante, detalles) => {
+  const lineas = detalles
+    .map((d) => `${d.productoid}|${d.cantidad}|${d.fechavencimiento || ''}`)
+    .sort()
+    .join(';');
+  return `${usuario}#${nrocomprobante || ''}#${lineas}`;
+};
+
+const limpiarIngresosRecientes = () => {
+  const ahora = Date.now();
+  for (const [firma, ts] of ingresosRecientes) {
+    if (ahora - ts > VENTANA_DUPLICADO_MS) ingresosRecientes.delete(firma);
+  }
+};
+
 const crearIngresoConDetalles = async (req, res) => {
   const {
     fecha,
@@ -8,9 +32,38 @@ const crearIngresoConDetalles = async (req, res) => {
     nroordenproveedor,
     proveedornombre,
     preciototal,
-    usuario,
     detalles
   } = req.body;
+  // El usuario sale del token, no del body (el frontend mandaba "juan" fijo).
+  const usuario = req.user?.username || req.body.usuario;
+
+  // -------------------------------
+  // Validaciones
+  // -------------------------------
+  if (!Array.isArray(detalles) || detalles.length === 0) {
+    return res.status(400).json({ error: 'El ingreso no tiene productos.' });
+  }
+
+  for (const d of detalles) {
+    d.cantidad = Number(d.cantidad);
+    if (!d.productoid || !Number.isInteger(d.cantidad) || d.cantidad <= 0) {
+      return res.status(400).json({
+        error: `Cantidad inválida para el producto ${d.descripcion || d.productoid}.`
+      });
+    }
+  }
+
+  // -------------------------------
+  // Anti-duplicado (doble click)
+  // -------------------------------
+  limpiarIngresosRecientes();
+  const firma = firmaIngreso(usuario, nrocomprobante, detalles);
+  if (ingresosRecientes.has(firma)) {
+    return res.status(409).json({
+      error: 'Este ingreso ya fue registrado hace instantes. Verificá en Consulta de Ingresos antes de volver a cargarlo.'
+    });
+  }
+  ingresosRecientes.set(firma, Date.now());
 
   const t = await StockIngreso.sequelize.transaction();
 
@@ -48,12 +101,31 @@ const crearIngresoConDetalles = async (req, res) => {
       idlinea++;
 
       // 3. Actualizar stock
-      const [stock, creado] = await Stock.findOrCreate({
+      // Se bloquea la fila (FOR UPDATE) y se suma en la base
+      // (cantidad = cantidad + N). Antes se leía sin bloqueo y se escribía un
+      // valor absoluto, por lo que un ingreso o venta simultáneo se pisaba.
+      const stock = await Stock.findOne({
         where: {
           productoid: detalle.productoid,
           fechavencimiento: detalle.fechavencimiento || null
         },
-        defaults: {
+        transaction: t,
+        lock: t.LOCK.UPDATE
+      });
+
+      if (stock) {
+        await Stock.update(
+          {
+            cantidad: Stock.sequelize.literal(`cantidad + ${detalle.cantidad}`),
+            fechaedicion: new Date(),
+            usuarioedicion: usuario
+          },
+          { where: { id: stock.id }, transaction: t }
+        );
+      } else {
+        await Stock.create({
+          productoid: detalle.productoid,
+          fechavencimiento: detalle.fechavencimiento || null,
           descripcion: detalle.descripcion,
           codigo: detalle.codigo,
           cantidad: detalle.cantidad,
@@ -61,15 +133,7 @@ const crearIngresoConDetalles = async (req, res) => {
           fechaedicion: new Date(),
           usuarioalta: usuario,
           usuarioedicion: usuario
-        },
-        transaction: t
-      });
-
-      if (!creado) {
-        stock.cantidad += detalle.cantidad;
-        stock.fechaedicion = new Date();
-        stock.usuarioedicion = usuario;
-        await stock.save({ transaction: t });
+        }, { transaction: t });
       }
     }
 
@@ -82,6 +146,8 @@ const crearIngresoConDetalles = async (req, res) => {
 
   } catch (error) {
     await t.rollback();
+    // Si falló, se permite reintentar enseguida.
+    ingresosRecientes.delete(firma);
     console.error('❌ Error al crear ingreso:', error);
     return res.status(500).json({ error: 'Error al registrar el ingreso' });
   }

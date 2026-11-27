@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import {
   Box,
   TextField,
@@ -39,6 +39,10 @@ const IngresoStock = () => {
   const [detalle, setDetalle] = useState([]);
   const [mensaje, setMensaje] = useState({ texto: "", tipo: "success" });
   const [openSnackbar, setOpenSnackbar] = useState(false);
+  // Evita registrar el mismo ingreso varias veces por doble click.
+  // El ref corta en el acto; el estado deshabilita el botón visualmente.
+  const enviandoRef = useRef(false);
+  const [enviando, setEnviando] = useState(false);
 
   const mostrarMensaje = (texto, tipo = "success") => {
     setMensaje({ texto, tipo });
@@ -118,6 +122,9 @@ const IngresoStock = () => {
 
 
   const handleConfirmarIngreso = async () => {
+    if (enviandoRef.current) return;
+    enviandoRef.current = true;
+    setEnviando(true);
 
     const payload = {
       ...cabecera,
@@ -149,7 +156,15 @@ const IngresoStock = () => {
       }
     } catch (error) {
       console.error(error);
-      mostrarMensaje("❌ Error de conexión al registrar ingreso", "error");
+      mostrarMensaje(
+        error.response?.data?.error
+          ? `❌ ${error.response.data.error}`
+          : "❌ Error de conexión al registrar ingreso",
+        "error"
+      );
+    } finally {
+      enviandoRef.current = false;
+      setEnviando(false);
     }
   };
 
@@ -325,9 +340,9 @@ const IngresoStock = () => {
           variant="contained"
           color="primary"
           onClick={handleConfirmarIngreso}
-          disabled={detalle.length === 0 || !cabecera.nrocomprobante}
+          disabled={enviando || detalle.length === 0 || !cabecera.nrocomprobante}
         >
-          Confirmar Ingreso
+          {enviando ? "Registrando..." : "Confirmar Ingreso"}
         </Button>
       </Box>
 

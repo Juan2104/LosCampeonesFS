@@ -177,10 +177,17 @@ const listarStockAgrupado = async (req, res) => {
 
 
 const ajustarStock = async (req, res) => {
-  const { productoid, stockid, cantidad, observacion, usuario, fechavencimiento } = req.body;
+  const { productoid, stockid, observacion, fechavencimiento } = req.body;
+  const cantidad = Number(req.body.cantidad);
+  // El usuario sale del token (el frontend manda "juan" fijo por defecto).
+  const usuario = req.user?.username || req.body.usuario;
 
-  if (!productoid || cantidad === undefined || !usuario) {
+  if (!productoid || !usuario) {
     return res.status(400).json({ message: 'Faltan datos obligatorios.' });
+  }
+
+  if (!Number.isInteger(cantidad) || cantidad === 0) {
+    return res.status(400).json({ message: 'La cantidad debe ser un número entero distinto de 0.' });
   }
 
   const t = await db.sequelize.transaction();
@@ -189,26 +196,28 @@ const ajustarStock = async (req, res) => {
     let stock;
 
     if (stockid) {
-      // 🔁 Ajustar lote existente
-      stock = await Stock.findByPk(stockid, { transaction: t });
+      // 🔁 Ajustar lote existente (bloqueando la fila para no pisar ventas
+      // o ingresos simultáneos)
+      stock = await Stock.findByPk(stockid, { transaction: t, lock: t.LOCK.UPDATE });
 
-      if (!stock) {
+      if (!stock || Number(stock.productoid) !== Number(productoid)) {
         await t.rollback();
         return res.status(404).json({ message: 'Lote de stock no encontrado.' });
       }
 
-      const nuevaCantidad = stock.cantidad + cantidad;
-
-      if (nuevaCantidad < 0) {
+      if (stock.cantidad + cantidad < 0) {
         await t.rollback();
         return res.status(400).json({ message: 'El ajuste genera stock negativo.' });
       }
 
-      stock.cantidad = nuevaCantidad;
-      stock.fechaedicion = new Date();
-      stock.usuarioedicion = usuario;
-
-      await stock.save({ transaction: t });
+      await Stock.update(
+        {
+          cantidad: db.sequelize.literal(`cantidad + ${cantidad}`),
+          fechaedicion: new Date(),
+          usuarioedicion: usuario
+        },
+        { where: { id: stock.id }, transaction: t }
+      );
 
     } else {
       // ➕ Crear nuevo lote
@@ -217,7 +226,7 @@ const ajustarStock = async (req, res) => {
         return res.status(400).json({ message: 'La cantidad debe ser mayor a 0 para crear nuevo stock.' });
       }
 
-      const producto = await db.Producto.findByPk(productoid);
+      const producto = await db.Producto.findByPk(productoid, { transaction: t });
 
       if (!producto) {
         await t.rollback();

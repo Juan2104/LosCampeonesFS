@@ -375,25 +375,56 @@ const crearVenta = async (req, res) => {
 */
 const crearVenta = async (req, res) => {
   const { fecha, usuarioalta, detalles, pagos } = req.body;
+
+  // -------------------------------
+  // 🔹 VALIDACIONES INICIALES
+  // (antes de abrir la transacción: si no, los "return" dejaban la
+  // transacción abierta y la conexión ocupada en el pool)
+  // -------------------------------
+  if (!detalles?.length)
+    return res.status(400).json({ message: "La venta no tiene productos." });
+
+  if (!pagos?.length)
+    return res.status(400).json({ message: "Debe ingresar al menos un método de pago." });
+
+  const preciototal = detalles.reduce((acc, i) => acc + i.preciototal, 0);
+  const totalPagos = pagos.reduce((acc, p) => acc + Number(p.monto || 0), 0);
+
+  if (Math.abs(totalPagos - preciototal) > 0.1) {
+    return res.status(400).json({
+      message: "La suma de los pagos no coincide con el total de la venta.",
+    });
+  }
+
   const t = await db.sequelize.transaction();
 
   try {
     // -------------------------------
-    // 🔹 VALIDACIONES INICIALES
+    // 🔹 ¿ES DE BALANZA? → se toma de la base, no del navegador
     // -------------------------------
-    if (!detalles?.length)
-      return res.status(400).json({ message: "La venta no tiene productos." });
+    const ids = [...new Set(detalles.map((d) => d.productoid))];
+    const productos = await Producto.findAll({
+      where: { id: ids },
+      attributes: ["id", "esBalanza"],
+      raw: true,
+      transaction: t,
+    });
+    const esBalanzaPorId = new Map(
+      productos.map((p) => [Number(p.id), Boolean(p.esBalanza ?? p.esbalanza)])
+    );
 
-    if (!pagos?.length)
-      return res.status(400).json({ message: "Debe ingresar al menos un método de pago." });
+    for (const item of detalles) {
+      if (!esBalanzaPorId.has(Number(item.productoid))) {
+        throw new Error(`Producto inexistente: ${item.descripcion || item.productoid}`);
+      }
+      item.esbalanza = esBalanzaPorId.get(Number(item.productoid));
 
-    const preciototal = detalles.reduce((acc, i) => acc + i.preciototal, 0);
-    const totalPagos = pagos.reduce((acc, p) => acc + Number(p.monto || 0), 0);
-
-    if (Math.abs(totalPagos - preciototal) > 0.1) {
-      return res.status(400).json({
-        message: "La suma de los pagos no coincide con el total de la venta.",
-      });
+      if (!item.esbalanza) {
+        item.cantidad = Number(item.cantidad);
+        if (!Number.isInteger(item.cantidad) || item.cantidad <= 0) {
+          throw new Error(`Cantidad inválida para el producto ${item.descripcion}.`);
+        }
+      }
     }
 
     // -------------------------------
@@ -427,14 +458,22 @@ const crearVenta = async (req, res) => {
 
     // -------------------------------
     // 🔥 DESCONTAR STOCK FIFO (solo normales)
+    // Se recorre ordenado por productoid para que dos ventas simultáneas
+    // bloqueen los lotes en el mismo orden y no generen deadlocks.
     // -------------------------------
-    for (const item of detalles) {
+    const detallesOrdenados = [...detalles].sort(
+      (a, b) => Number(a.productoid) - Number(b.productoid)
+    );
+    for (const item of detallesOrdenados) {
       
-      // 👉 FIAMBRE: NO descontar stock
+      // 👉 FIAMBRE: NO descontar stock (dato validado contra la base arriba)
       if (item.esbalanza) continue;
 
       let cantidadRestante = item.cantidad;
 
+      // Sin skipLocked: si otra venta tiene bloqueado el lote, se espera a
+      // que termine en lugar de saltearlo (saltearlo hacía fallar la venta
+      // o descontar de otro lote).
       const stockDisponible = await Stock.findAll({
         where: { productoid: item.productoid },
         order: [
@@ -443,7 +482,6 @@ const crearVenta = async (req, res) => {
         ],
         transaction: t,
         lock: t.LOCK.UPDATE,
-        skipLocked: true,
       });
 
       if (stockDisponible.length === 0) {
